@@ -1,3 +1,4 @@
+import { lengthOf, sourceAt, exportRanges } from "./clips.mjs";
 import Timeline from "./Timeline";
 import React, { useRef, useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -105,14 +106,23 @@ function App() {
     [error, E] = useState("");
   const preview = useUrl(result || video),
     sound = useUrl(audio);
-  const [edit, setEdit] = useState({ cuts: [] });
+  const [edit, setEdit] = useState({});
   const [playing, setPlaying] = useState(false);
   const player = useRef(null),
     track = useRef(null),
     frame = useRef(null);
   const mixer = useRef(null);
+  const [position, setPosition] = useState(0);
+  const clips = edit.clips || (edit.video ? [edit.video] : []);
+  const total = lengthOf(clips);
+  function seek(time, next = clips) {
+    stop();
+    setPosition(time);
+    if (player.current && next.length)
+      player.current.currentTime = sourceAt(next, time);
+  }
   function stop() {
-    cancelAnimationFrame(frame.current);
+    cancelAnimationFrame(frame.current?.id);
     frame.current = null;
     player.current?.pause();
     track.current?.pause();
@@ -129,50 +139,80 @@ function App() {
   function update(patch, time, isAudio = false) {
     stop();
     setEdit((old) => ({ ...old, ...patch }));
-    const el = isAudio ? track.current : player.current;
-    if (el && time != null) el.currentTime = time;
+    if (time == null) return;
+    if (isAudio) {
+      if (track.current) track.current.currentTime = time;
+    } else seek(time, patch.clips || clips);
   }
-  function previewEdits() {
-    if (playing) return stop();
+  function previewEdits(range) {
+    if (playing && !range) return stop();
+    if (!clips.length || busy || (audio && !edit.audio)) return;
     stop();
     E("");
     const v = player.current,
       a = track.current;
-    const [start, end] = edit.video;
+    const [start, end] = range || [
+      position >= total - 0.001 ? 0 : position,
+      total,
+    ];
     const [from, to] = edit.audio || [0, 0];
-    v.currentTime = start;
+    const spans = clips.map(([left, right], i) => ({
+      left,
+      right,
+      offset: lengthOf(clips.slice(0, i)),
+    }));
+    let index = spans.findLastIndex((span) => span.offset <= start);
+    v.currentTime = sourceAt(clips, start);
     v.muted = !!a;
+    setPosition(start);
     setPlaying(true);
-    function failed() {
-      if (frame.current !== null) {
+    const session = () => frame.current?.tick === tick;
+    function failed(e) {
+      if (session() && e.name !== "AbortError") {
         stop();
         E("Preview unavailable. Check the source files or try exporting.");
       }
     }
+    function schedule() {
+      frame.current = { tick, id: requestAnimationFrame(tick) };
+    }
     function tick() {
-      if (v.ended || v.currentTime >= end) return stop();
-      let time = v.currentTime,
-        skipped = 0;
-      for (const [left, right] of edit.cuts) {
-        if (time < left) break;
-        if (time < right) time = right;
-        skipped += right - left;
+      if (!session()) return;
+      const { left, right, offset } = spans[index];
+      const time = offset + Math.max(0, v.currentTime - left);
+      if (v.seeking) {
+        a?.pause();
+        schedule();
+        return;
       }
-      if (time >= end) return stop();
-      if (time !== v.currentTime) v.currentTime = time;
+      if (
+        time >= end ||
+        v.ended ||
+        (v.currentTime >= right && index === spans.length - 1)
+      ) {
+        seek(end);
+        return;
+      }
+      if (v.currentTime >= right) {
+        a?.pause();
+        v.currentTime = spans[++index].left;
+        schedule();
+        return;
+      }
+      setPosition(time);
       if (a) {
-        const target = from + Math.max(0, time - start - skipped);
-        if (target >= to || v.seeking || v.readyState < 3) a.pause();
+        const target = from + time;
+        if (target >= to || v.readyState < 3) a.pause();
         else {
-          if (Math.abs(a.currentTime - target) > 0.09) a.currentTime = target;
+          if (Math.abs(a.currentTime - target) > 0.055) a.currentTime = target;
           if (a.paused && !a.ended) a.play().catch(failed);
         }
       }
-      frame.current = requestAnimationFrame(tick);
+      schedule();
     }
-    frame.current = requestAnimationFrame(tick);
+    schedule();
     v.play().catch(failed);
-    if (a) {
+    if (a && from + start < to) {
       if (!mixer.current) {
         const context = new AudioContext();
         const gain = context.createGain();
@@ -188,7 +228,7 @@ function App() {
       }
       mix.context.resume();
       mix.gain.gain.value = volume / 100;
-      a.currentTime = from;
+      a.currentTime = from + start;
       a.play().catch((e) => {
         if (e.name !== "AbortError") failed();
       });
@@ -196,8 +236,17 @@ function App() {
   }
   function change(set, value) {
     stop();
+    if (set === V || set === R) setPosition(0);
     if (set === V)
-      setEdit((old) => ({ ...old, vd: null, video: null, cuts: [] }));
+      setEdit((old) => ({
+        ...old,
+        vd: null,
+        video: null,
+        clips: null,
+        selection: null,
+        past: [],
+        future: [],
+      }));
     if (set === A) setEdit((old) => ({ ...old, ad: null, audio: null }));
     set(value);
     R(null);
@@ -210,10 +259,11 @@ function App() {
     const body = new FormData();
     body.append("video", video);
     if (audio) body.append("audio", audio);
-    if (edit.video) {
-      body.append("start", edit.video[0]);
-      if (edit.video[1] !== edit.vd) body.append("end", edit.video[1]);
-      body.append("cuts", JSON.stringify(edit.cuts));
+    if (clips.length) {
+      const { start, end, cuts } = exportRanges(clips);
+      body.append("start", start);
+      if (end !== edit.vd) body.append("end", end);
+      body.append("cuts", JSON.stringify(cuts));
     }
     if (audio && edit.audio) {
       body.append("audio_start", edit.audio[0]);
@@ -269,7 +319,8 @@ function App() {
           <button
             disabled={busy}
             onClick={() => {
-              setEdit({ cuts: [] });
+              setPosition(0);
+              setEdit({});
               V(null);
               A(null);
               change(G, 100);
@@ -285,7 +336,13 @@ function App() {
               <MonitorPlay />
               Video preview{" "}
               <small className="badge">
-                {result ? "Exported" : video ? "Original" : "No video"}
+                {result
+                  ? "Exported"
+                  : edit.clips
+                    ? "Edited"
+                    : video
+                      ? "Original"
+                      : "No video"}
               </small>
             </h2>
             <div className="screen">
@@ -296,7 +353,8 @@ function App() {
                   onLoadedMetadata={(e) =>
                     !result && metadata("video", e.target.duration)
                   }
-                  controls={!playing}
+                  controls={!!result || !edit.video}
+                  onClick={() => !result && edit.video && previewEdits()}
                   playsInline
                   src={preview}
                   onError={() =>
@@ -325,7 +383,7 @@ function App() {
               {result
                 ? "Preview the finished MP4 here before downloading."
                 : video
-                  ? "Use Preview edits to hear the edited soundtrack."
+                  ? "Drag the handles, then apply Trim or Cut before exporting."
                   : "Upload a video to preview it here."}
             </div>
             {result ? (
@@ -338,6 +396,10 @@ function App() {
                   update={update}
                   playing={playing}
                   toggle={previewEdits}
+                  clips={clips}
+                  position={position}
+                  seek={seek}
+                  src={preview}
                   canPreview={edit.video && (!audio || edit.audio)}
                 />
               )
@@ -442,8 +504,9 @@ function App() {
             the sound.
           </li>
           <li>
-            Drag the trim handles or type seconds. Add cuts to remove red
-            sections. Preview edits before exporting.
+            Click the filmstrip to seek. Drag the handles or enter seconds and
+            preview the selection. Trim keeps the selection. Cut removes it.
+            Undo and Redo restore previous edits.
           </li>
           <li>
             Set the volume. 100% keeps the track’s level. Boosting can cause

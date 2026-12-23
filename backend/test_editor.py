@@ -1,16 +1,35 @@
 import array
 import json
 import math
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from main import app
-from media import run
+from media import replace_audio, run
 
 
 class EditorTest(unittest.TestCase):
+    def test_hardware_fallback_and_input_seek(self):
+        stream = {"index": 0, "width": 3840, "height": 2160}
+        with patch("media.os") as platform, patch("media.probe", return_value=(stream, 90)), \
+                patch("media.run", side_effect=[subprocess.CalledProcessError(1, "ffmpeg"), None]) as execute:
+            platform.name = "nt"
+            mode = replace_audio(Path("video.mp4"), None, 1, Path("out.mp4"),
+                                 60, 80, "[[65,70]]")
+        self.assertEqual(mode, "encode")
+        hardware, cpu = [call.args for call in execute.call_args_list]
+        self.assertIn("h264_qsv", hardware)
+        self.assertIn("libx264", cpu)
+        for command in (hardware, cpu):
+            seek = command.index("-ss")
+            self.assertLess(seek, command.index("-i"))
+            self.assertEqual(command[seek+1:seek+4], ("60", "-t", "20"))
+            self.assertIn("gte(t,5.000000000)", command[command.index("-vf")+1])
+
     def test_export(self):
         with tempfile.TemporaryDirectory() as folder, TestClient(app) as client:
             for ext, codec, track, length, mode in [
@@ -82,3 +101,18 @@ class EditorTest(unittest.TestCase):
             for cuts in ("bad", "[[0,1]]", "[[1,2],[1.5,2.5]]", "[[0.4,2.8]]"):
                 data["cuts"] = cuts
                 self.assertEqual(client.post("/api/replace", files=files, data=data).status_code, 422)
+
+    def test_many_joins_keep_original_audio_in_sync(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, "source.mp4")
+            output = Path(folder, "output.mp4")
+            run("ffmpeg", "-f", "lavfi", "-i", "testsrc2=s=160x120:d=5",
+                "-f", "lavfi", "-i", "sine=440:d=5:r=48000",
+                "-c:v", "libx264", "-c:a", "aac", source)
+            cuts = [[(i * 200 + 30) / 1000, (i * 200 + 103) / 1000] for i in range(20)]
+            replace_audio(source, None, 1, output, cuts=json.dumps(cuts))
+            streams = json.loads(run("ffprobe", "-v", "error", "-show_streams",
+                                     "-of", "json", output).stdout)["streams"]
+            video, audio = [float(s["duration"]) for s in streams]
+            self.assertAlmostEqual(video, 3.54, delta=0.05)
+            self.assertAlmostEqual(audio, video, delta=0.05)

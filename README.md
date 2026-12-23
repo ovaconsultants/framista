@@ -32,9 +32,9 @@ Open http://localhost:5173 or the URL printed by Vite. Vite forwards /api to htt
 ## Edit a clip
 
 1. Choose an MP4 or MOV up to 5 GiB. Leave audio empty to keep the original sound, or add an MP3 or WAV up to 1 GiB to replace all original sound, including speech.
-2. Drag the video handles or enter start and end times in seconds. Choose **Add cut** to mark a red section for removal. Adjust its handles and repeat for up to 32 cuts. Use ? to undo a cut before trimming past it.
-3. Choose the replacement audio range and volume (100% is unchanged). It starts at the beginning of the edited video and plays continuously across cuts. Short tracks end in silence and long tracks are trimmed.
-4. Use **Preview edits** to check the timeline. Native player controls play the source files separately. Timeline controls require browser-readable metadata. Some MOV codecs only play after export.
+2. Click or scrub the filmstrip to seek. Pause and use **Set start** and **Set end**, drag the purple handles, or type times in seconds. **Preview selection** plays just the highlighted range.
+3. **Trim** keeps the selection. **Cut** removes it and joins the remaining clips. Repeat on the updated timeline (up to 32 internal cuts). Use **Undo** and **Redo** or Ctrl+Z and Ctrl+Shift+Z. Only applied video edits are exported.
+4. Choose the replacement audio range and volume if needed. Play the timeline to hear the edit. Replacement music plays continuously across cuts. Short tracks end in silence and long tracks are trimmed. Timeline controls require browser-readable metadata. Some MOV codecs only play after export.
 5. Select **Export MP4**, review the result, then **Download MP4** or go **Back to editing**. Save before changing settings or resetting.
 
 ## Implementation
@@ -45,6 +45,10 @@ Open http://localhost:5173 or the URL printed by Vite. Vite forwards /api to htt
 - For future AI features, add an audio processor in backend that takes a source path and writes a new track into the request folder. Pass that track into replace_audio. For slow models use a job queue and status endpoint.
 
 Designed for trusted local use. Server size checks happen after multipart parsing. Before public deployment enforce body limits upstream, isolate media workers and limit concurrent jobs.
+
+## Timeline tests
+
+Run `node --test frontend/clips.test.mjs` from the project root.
 
 ## Integration test
 

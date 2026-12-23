@@ -342,15 +342,7 @@ main {
     height: 54px;
   }
 }
-.timeline {
-  margin-top: 20px;
-  padding: 20px;
-  border-radius: 14px;
-  box-shadow: none;
-}
-.timeline h2 {
-  margin: 0;
-}
+
 .timeline .line {
   display: flex;
   align-items: center;
@@ -375,9 +367,7 @@ main {
   --ink: var(--purple);
   padding: 16px 0 8px;
 }
-.rangeRow.cut {
-  --ink: #d54359;
-}
+
 .rangeRow strong {
   color: var(--ink);
 }
@@ -394,10 +384,7 @@ main {
   background: var(--ink);
   opacity: 0.65;
 }
-.rail i.removed {
-  background: #d54359;
-  opacity: 1;
-}
+
 .rail input[type="range"] {
   position: absolute;
   left: -9px;
@@ -429,18 +416,200 @@ main {
 .rail input:focus {
   z-index: 1;
 }
-.timeline .actions {
-  border-top: 1px solid #eee;
-  margin-top: 12px;
-  padding-top: 12px;
-}
-.actions button:first-child {
-  background: var(--purple);
-  color: white;
-  padding: 10px 14px;
-  border-radius: 8px;
-}
 .timeline button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.timeline {
+  padding: 0;
+  margin: 12px 0 0;
+  border: none;
+  box-shadow: none;
+}
+.transport,
+.bounds,
+.ruler,
+.editActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.transport output,
+.ruler,
+.bounds,
+.timeline .line {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.transport output {
+  margin-right: auto;
+  font-weight: 600;
+}
+.transport output span,
+.ruler,
+.bounds,
+.timeline .line {
+  color: #676782;
+}
+.transport button {
+  padding: 8px;
+  border-radius: 10px;
+}
+.transport .roundPlay,
+.editActions button:first-child {
+  background: var(--purple);
+  color: white;
+}
+.ruler,
+.bounds {
+  justify-content: space-between;
+}
+.ruler {
+  font-size: 11px;
+  margin: 13px 0 6px;
+}
+.film {
+  height: 62px;
+  position: relative;
+  cursor: crosshair;
+  touch-action: none;
+  background: #211f38;
+  margin: 0 11px;
+  user-select: none;
+}
+.film canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.window {
+  position: absolute;
+  inset-block: 0;
+  border-block: 3px solid #9679ff;
+  pointer-events: none;
+}
+
+.film::before,
+.film::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  background: #100e36a6;
+  pointer-events: none;
+}
+.film::before {
+  left: 0;
+  width: var(--in);
+}
+.film::after {
+  right: 0;
+  width: var(--out);
+}
+.grip {
+  position: absolute;
+  inset-block: 0;
+  width: 15px;
+  background: #7046ed;
+  cursor: ew-resize;
+  z-index: 2;
+}
+.grip::before {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;
+}
+.grip::after {
+  content: "";
+  position: absolute;
+  inset: 34% 6px;
+  background: white;
+  border-radius: 2px;
+}
+.edge0 {
+  transform: translateX(-100%);
+  border-radius: 6px 0 0 6px;
+}
+.edge1 {
+  border-radius: 0 6px 6px 0;
+}
+.join,
+.needle {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  background: #48f2cd;
+  pointer-events: none;
+}
+.needle {
+  background: white;
+  box-shadow: 0 0 3px #17172b;
+  inset-block: -4px;
+  z-index: 3;
+}
+.needle::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -2px;
+  border: 5px solid transparent;
+  border-top: 8px solid white;
+}
+.bounds {
+  margin: 12px 0;
+}
+.bounds button {
+  display: inline-flex;
+  color: var(--purple);
+  margin-right: 6px;
+  font-size: 13px;
+}
+.editActions button {
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: #f0ebff;
+  color: #5435bd;
+  justify-content: center;
+  gap: 6px;
+  flex: auto;
+}
+.editActions button:last-child {
+  color: #b33350;
+  background: #fff0f3;
+}
+.timeline .line {
+  margin-top: 5px;
+}
+section:fullscreen {
+  overflow: auto;
+  border-radius: 0;
+}
+section:fullscreen .screen {
+  height: min(62vh, 55vw);
+  width: 100%;
+}
+@media (max-width: 600px) {
+  .grid section {
+    padding: 14px;
+  }
+  .transport {
+    gap: 3px;
+  }
+  .transport button {
+    padding: 6px;
+  }
+  .bounds div {
+    max-width: 46%;
+  }
+  .bounds button {
+    display: block;
+  }
+  .ruler span:nth-child(even) {
+    display: none;
+  }
+  .editActions button {
+    font-size: 12px;
+    padding: 10px 7px;
+  }
 }

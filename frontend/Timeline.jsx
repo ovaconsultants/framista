@@ -1,5 +1,13 @@
-﻿import React from "react";
-import { Scissors, X, Plus } from "lucide-react";
+import React, { useEffect, useRef } from "react";
+import {
+  Scissors,
+  Play,
+  Pause,
+  Undo2,
+  Redo2,
+  Crop,
+  Fullscreen,
+} from "lucide-react";
 
 export function stamp(t) {
   const n = Math.round(t * 100);
@@ -8,16 +16,7 @@ export function stamp(t) {
   );
 }
 
-function Range({
-  title,
-  duration,
-  pair,
-  min = 0,
-  max = duration,
-  update,
-  remove,
-  marks = [],
-}) {
+function Range({ title, duration, pair, min = 0, max = duration, update }) {
   const pct = (t) => (100 * t) / duration + "%";
   const gap = Math.min(0.05, max - min, pair[1] - pair[0]);
   function set(i, value) {
@@ -28,27 +27,15 @@ function Range({
     update(next, next[i]);
   }
   return (
-    <div className={"rangeRow " + (remove ? "cut" : "")}>
+    <div className="rangeRow">
       <div className="line">
         <strong>{title}</strong>
         <span>
           {stamp(pair[0])} – {stamp(pair[1])}
         </span>
-        {remove && (
-          <button aria-label={"Undo " + title} onClick={remove}>
-            <X size={16} />
-          </button>
-        )}
       </div>
       <div className="rail">
         <i style={{ left: pct(pair[0]), right: pct(duration - pair[1]) }} />
-        {marks.map(([a, b]) => (
-          <i
-            key={a}
-            className="removed"
-            style={{ left: pct(a), width: pct(b - a) }}
-          />
-        ))}
         {pair.map((v, i) => (
           <input
             key={i}
@@ -92,117 +79,301 @@ function Range({
   );
 }
 
-export default function Timeline({
+import { editClips, lengthOf, sourceAt } from "./clips.mjs";
+
+function Filmstrip({ src, clips, total }) {
+  const canvas = useRef(null);
+  const key = JSON.stringify(clips);
+  useEffect(() => {
+    const ctx = canvas.current.getContext("2d");
+    const video = document.createElement("video");
+    video.muted = true;
+    video.preload = "metadata";
+    const segments = JSON.parse(key);
+    let i = 0;
+    ctx.clearRect(0, 0, 1280, 90);
+    function next() {
+      video.currentTime = sourceAt(segments, (total * (i + 0.5)) / 10);
+    }
+    video.onloadedmetadata = next;
+    video.onseeked = () => {
+      const scale = Math.max(128 / video.videoWidth, 90 / video.videoHeight);
+      const w = 128 / scale,
+        h = 90 / scale;
+      ctx.drawImage(
+        video,
+        (video.videoWidth - w) / 2,
+        (video.videoHeight - h) / 2,
+        w,
+        h,
+        i * 128,
+        0,
+        128,
+        90,
+      );
+      if (++i < 10) next();
+    };
+    video.src = src;
+    return () => {
+      video.onseeked = video.onloadedmetadata = null;
+      video.removeAttribute("src");
+      video.load();
+    };
+  }, [src, key, total]);
+  return <canvas ref={canvas} width="1280" height="90" aria-hidden="true" />;
+}
+
+function Editor({
   edit,
+  clips,
+  position,
   update,
-  busy,
-  playing,
   toggle,
+  playing,
   canPreview,
+  seek,
+  src,
+  busy,
 }) {
-  const { video, audio, cuts, vd, ad } = edit;
-  const gaps = video
-    ? [video[0], ...cuts.map((c) => c[1])].map((a, i) => [
-        a,
-        cuts[i]?.[0] ?? video[1],
-      ])
-    : [];
-  const length = ([a, b]) => b - a;
-  const longest = [...gaps].sort((a, b) => length(b) - length(a))[0];
-  function add() {
-    const [a, b] = longest,
-      d = (b - a) / 3;
+  const total = lengthOf(clips);
+  const selection = edit.selection || [0, total];
+  const [start, end] = selection;
+  const full = start === 0 && end === total;
+  const pct = (t) => (100 * t) / total + "%";
+  const { past = [], future = [] } = edit;
+  const snapshot = { clips, selection, position };
+  const drag = useRef(null);
+  const cut = editClips(clips, selection, "cut");
+  const gap = Math.min(0.05, total);
+  function mark(i, value) {
+    const next = [start, end];
+    next[i] = i
+      ? Math.min(total, Math.max(start + gap, value))
+      : Math.max(0, Math.min(end - gap, value));
+    update({ selection: next }, next[i]);
+  }
+  function apply(action) {
+    const next = action === "trim" ? editClips(clips, selection, action) : cut;
+    const t = action === "trim" ? 0 : Math.min(start, lengthOf(next));
     update(
-      { cuts: [...cuts, [a + d, b - d]].sort((x, y) => x[0] - y[0]) },
-      a + d,
+      { clips: next, selection: null, past: [...past, snapshot], future: [] },
+      t,
     );
   }
+  function restore(undo) {
+    const next = (undo ? past : future).at(-1);
+    if (!next) return;
+    update(
+      {
+        clips: next.clips,
+        selection: next.selection,
+        past: undo ? past.slice(0, -1) : [...past, snapshot],
+        future: undo ? [...future, snapshot] : future.slice(0, -1),
+      },
+      next.position,
+    );
+  }
+  function pointer(e) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const t =
+      total * Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    if (drag.current === "seek") seek(t);
+    else mark(drag.current, t);
+  }
+  useEffect(() => {
+    function keyboard(event) {
+      if (
+        busy ||
+        event.target.closest("input,textarea,dialog,[contenteditable]") ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        restore(!event.shiftKey);
+      } else if (event.code === "Space" && !event.target.closest("button,a")) {
+        event.preventDefault();
+        if (!event.repeat && canPreview) toggle();
+      }
+    }
+    document.addEventListener("keydown", keyboard);
+    return () => document.removeEventListener("keydown", keyboard);
+  });
+  return (
+    <>
+      <div className="transport">
+        <button
+          className="roundPlay"
+          disabled={!canPreview}
+          aria-label={playing ? "Pause" : "Play"}
+          onClick={() => toggle()}
+        >
+          {playing ? (
+            <Pause size={16} />
+          ) : (
+            <Play size={16} fill="currentColor" />
+          )}
+        </button>
+        <output>
+          {stamp(position)} <span>/ {stamp(total)}</span>
+        </output>
+        <button
+          aria-label="Undo"
+          title="Undo"
+          disabled={!past.length}
+          onClick={() => restore(true)}
+        >
+          <Undo2 size={18} />
+        </button>
+        <button
+          aria-label="Redo"
+          title="Redo"
+          disabled={!future.length}
+          onClick={() => restore(false)}
+        >
+          <Redo2 size={18} />
+        </button>
+        <button
+          aria-label="Full screen"
+          onClick={(e) =>
+            e.currentTarget.closest("section").requestFullscreen?.()
+          }
+        >
+          <Fullscreen size={18} />
+        </button>
+      </div>
+      <div className="ruler">
+        {[0, 0.25, 0.5, 0.75, 1].map((x) => (
+          <span key={x}>{stamp(x * total)}</span>
+        ))}
+      </div>
+      <div
+        className="film"
+        style={{ "--in": pct(start), "--out": pct(total - end) }}
+        role="slider"
+        tabIndex={0}
+        aria-label="Playhead"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={position}
+        onKeyDown={(e) => {
+          if (!busy && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+            e.preventDefault();
+            seek(
+              Math.min(
+                total,
+                Math.max(0, position + (e.key === "ArrowLeft" ? -0.05 : 0.05)),
+              ),
+            );
+          }
+        }}
+        onPointerDown={(e) => {
+          if (busy || !e.isPrimary || e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current =
+            e.target.dataset.edge === undefined
+              ? "seek"
+              : Number(e.target.dataset.edge);
+          if (drag.current === "seek") pointer(e);
+        }}
+        onPointerMove={(e) => {
+          if (drag.current !== null && e.isPrimary && !busy) pointer(e);
+        }}
+        onLostPointerCapture={() => (drag.current = null)}
+      >
+        <Filmstrip src={src} clips={clips} total={total} />
+        {clips.slice(1).map((c, i) => (
+          <i
+            className="join"
+            key={c[0]}
+            style={{ left: pct(lengthOf(clips.slice(0, i + 1))) }}
+          />
+        ))}
+        <div
+          className="window"
+          style={{ left: pct(start), right: pct(total - end) }}
+        />
+        {selection.map((t, i) => (
+          <i
+            className={"grip edge" + i}
+            key={i}
+            data-edge={i}
+            style={{ left: pct(t) }}
+          />
+        ))}
+        <i className="needle" style={{ left: pct(position) }} />
+      </div>
+      <div className="bounds">
+        {selection.map((t, i) => (
+          <div key={i}>
+            <button onClick={() => mark(i, position)} title="Set to playhead">
+              {i ? "Set end" : "Set start"}
+            </button>
+            <input
+              type="number"
+              key={t}
+              aria-label={i ? "End seconds" : "Start seconds"}
+              min={0}
+              max={total}
+              step=".001"
+              defaultValue={+t.toFixed(3)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.target.blur();
+              }}
+              onBlur={(e) => {
+                if (e.target.value && +e.target.value !== +t.toFixed(3))
+                  mark(i, +e.target.value);
+                e.target.value = +t.toFixed(3);
+              }}
+            />{" "}
+            s
+          </div>
+        ))}
+      </div>
+      <div className="editActions">
+        <button disabled={!canPreview} onClick={() => toggle([start, end])}>
+          <Play size={14} />
+          Preview selection
+        </button>
+        <button disabled={full} onClick={() => apply("trim")}>
+          <Crop size={16} />
+          Trim
+        </button>
+        <button
+          disabled={full || cut.length > 33 || lengthOf(cut) < 0.05}
+          onClick={() => apply("cut")}
+        >
+          <Scissors size={16} />
+          Cut
+        </button>
+      </div>
+      <div className="line">
+        <span>
+          {stamp(end - start)} selected · {clips.length}{" "}
+          {clips.length === 1 ? "clip" : "clips"}
+        </span>
+        <button disabled={full} onClick={() => update({ selection: null })}>
+          Select all
+        </button>
+      </div>
+      {cut.length > 33 && <small>Up to 32 internal cuts per export.</small>}
+    </>
+  );
+}
+
+export default function Timeline(props) {
+  const { edit, update, busy } = props;
   return (
     <fieldset className="timeline" disabled={busy}>
-      <div className="line">
-        <h2>
-          <Scissors size={19} />
-          Timeline
-        </h2>
-        {video && (
-          <strong>{stamp(gaps.reduce((s, g) => s + length(g), 0))} kept</strong>
-        )}
-      </div>
-      {video && (
-        <>
-          <Range
-            title="Video trim"
-            duration={vd}
-            pair={video}
-            marks={cuts}
-            update={(pair, t) => {
-              if (cuts.length) {
-                pair[0] = Math.min(pair[0], cuts[0][0]);
-                pair[1] = Math.max(pair[1], cuts.at(-1)[1]);
-                if (
-                  pair[1] - pair[0] - cuts.reduce((s, c) => s + length(c), 0) <
-                  0.05
-                )
-                  return;
-              }
-              update({ video: pair }, t);
-            }}
-          />
-          {cuts.map((pair, i) => (
-            <Range
-              key={i}
-              title={"Cut " + (i + 1)}
-              duration={vd}
-              pair={pair}
-              min={gaps[i][0]}
-              max={gaps[i + 1][1]}
-              remove={() => update({ cuts: cuts.filter((_, j) => j !== i) })}
-              update={(value, t) => {
-                const next = cuts.map((c, j) => (i === j ? value : c));
-                if (
-                  length(video) - next.reduce((s, c) => s + length(c), 0) >=
-                  0.05
-                )
-                  update({ cuts: next }, t);
-              }}
-            />
-          ))}
-          <button
-            disabled={cuts.length >= 32 || length(longest) < 0.15}
-            onClick={add}
-          >
-            <Plus size={16} />
-            Add cut
-          </button>
-          {cuts.length > 0 && (
-            <small>Red sections are removed. Use × to undo a cut.</small>
-          )}
-        </>
-      )}
-      {audio && (
+      {edit.video && <Editor {...props} />}
+      {edit.audio && (
         <Range
           title="Replacement audio"
-          duration={ad}
-          pair={audio}
+          duration={edit.ad}
+          pair={edit.audio}
           update={(pair, t) => update({ audio: pair }, t, true)}
         />
       )}
-      <div className="line actions">
-        <button disabled={!canPreview} onClick={toggle}>
-          {playing ? "Stop preview" : "Preview edits"}
-        </button>
-        <button
-          onClick={() =>
-            update({
-              video: vd ? [0, vd] : null,
-              audio: ad ? [0, ad] : null,
-              cuts: [],
-            })
-          }
-        >
-          Reset timeline
-        </button>
-      </div>
     </fieldset>
   );
 }
