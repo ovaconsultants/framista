@@ -35,13 +35,16 @@ def save(upload, folder, kind, extensions, limit):
 
 
 @app.post("/api/replace", response_class=FileResponse)
-def replace(video: UploadFile, audio: UploadFile, volume: float = Form(1, ge=0, le=2)):
+def replace(video: UploadFile, audio: UploadFile | None = None,
+            volume: float = Form(1, ge=0, le=2), start: float = Form(0),
+            end: float | None = Form(None), cuts: str = Form("[]"),
+            audio_start: float = Form(0), audio_end: float | None = Form(None)):
     folder = Path(tempfile.mkdtemp(prefix="framista-"))
     try:
-        source = save(video, folder, "video", (".mp4", ".mov"), 500)
-        track = save(audio, folder, "audio", (".mp3", ".wav"), 100)
+        source = save(video, folder, "video", (".mp4", ".mov"), 5120)
+        track = save(audio, folder, "audio", (".mp3", ".wav"), 1024) if audio else None
         output = folder / "framista.mp4"
-        mode = replace_audio(source, track, volume, output)
+        mode = replace_audio(source, track, volume, output, start, end, cuts, audio_start, audio_end)
         return Export(output, media_type="video/mp4", filename=output.name,
                       headers={"X-Video-Mode": mode})
     except Exception as exc:

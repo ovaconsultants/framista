@@ -342,3 +342,105 @@ main {
     height: 54px;
   }
 }
+.timeline {
+  margin-top: 20px;
+  padding: 20px;
+  border-radius: 14px;
+  box-shadow: none;
+}
+.timeline h2 {
+  margin: 0;
+}
+.timeline .line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.timeline .line,
+.timeline label {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  gap: 5px;
+}
+.timeline input[type="number"] {
+  width: 84px;
+  border: 1px solid #ddddec;
+  padding: 6px;
+  border-radius: 6px;
+  color: inherit;
+}
+.rangeRow {
+  --ink: var(--purple);
+  padding: 16px 0 8px;
+}
+.rangeRow.cut {
+  --ink: #d54359;
+}
+.rangeRow strong {
+  color: var(--ink);
+}
+.rail {
+  position: relative;
+  height: 18px;
+  margin: 17px 10px;
+  background: #edeef7;
+  border-radius: 5px;
+}
+.rail i {
+  position: absolute;
+  inset-block: 0;
+  background: var(--ink);
+  opacity: 0.65;
+}
+.rail i.removed {
+  background: #d54359;
+  opacity: 1;
+}
+.rail input[type="range"] {
+  position: absolute;
+  left: -9px;
+  width: calc(100% + 18px);
+  height: 18px;
+  margin: 0;
+  pointer-events: none;
+  background: transparent;
+}
+.rail input::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 30px;
+  border: 3px solid white;
+  border-radius: 6px;
+  background: var(--ink);
+  box-shadow: 0 1px 5px #15133044;
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+.rail input::-moz-range-thumb {
+  width: 14px;
+  height: 26px;
+  background: var(--ink);
+  border: 2px solid white;
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+.rail input:focus {
+  z-index: 1;
+}
+.timeline .actions {
+  border-top: 1px solid #eee;
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.actions button:first-child {
+  background: var(--purple);
+  color: white;
+  padding: 10px 14px;
+  border-radius: 8px;
+}
+.timeline button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
