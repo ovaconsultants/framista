@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#8171d7"/><stop offset=".38" stop-color="#f3aaca"/><stop offset=".59" stop-color="#ffdaaa"/><stop offset="1" stop-color="#967cdc"/></linearGradient>
+<linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff9da"/><stop offset="1" stop-color="#ffd392"/></linearGradient>
+<path id="pine" d="M0 0l-5 20 3-2-6 13 4-2-8 16 6-3-10 20h32L6 42l6 3-8-16 4 2-6-13 3 2Z"/>
+<g id="trees"><use href="#pine" y="20"/><use href="#pine" x="19"/><use href="#pine" x="36" y="12"/><use href="#pine" x="54" y="29"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0h800v450H0z"/>
+<circle cx="549" cy="151" r="60" fill="url(#sun)"/>
+<path fill="#fff" opacity=".36" d="M0 95l160 8-160 2M800 121l-234 14 234-4M486 166l175-8-87 8M134 138l210 9H170"/>
+<path fill="#c58bc4" d="M0 154l86-28 102 57 82-34 94 55 63-24 68 19 72-27 48 12 98-58 87 18v115H0"/>
+<path fill="#9675bc" d="M0 110l79 38 38 2 125 61 60-10 105 42 104-33 36 3 133-54 29 3 91-51v145H0"/>
+<path fill="#69569c" d="M0 151l130 55 54 3 89 39 81 12H0M800 155l-109 59-82 17-51 23h242"/>
+<path fill="#ffe2c0" opacity=".65" d="M412 272h226l-120 4M471 286h127l-72 4M356 307h245l-94 4M433 327h89l-35 3M200 284h119l-65 2"/>
+<g fill="#493e80"><path d="M0 190l98 44 43 31 139 31H0M800 186l-85 55-40 29-129 33h254"/>
+<use href="#trees" transform="translate(10 158) scale(.95)"/><use href="#trees" transform="translate(76 205) scale(.7)"/><use href="#trees" transform="translate(123 240) scale(.5)"/><use href="#trees" transform="translate(668 239) scale(.58)"/><use href="#trees" transform="translate(717 192) scale(.94)"/></g>
+<g fill="#292456"><path d="M0 267l86 49 102 33 79 3 127 60 130-32 74-28 114-23 88-69v190H0"/>
+<use href="#trees" transform="translate(-26 143) scale(3)"/><use href="#trees" transform="translate(96 245) scale(1.7)"/><use href="#trees" transform="translate(194 298)"/><use href="#trees" transform="translate(652 223) scale(2)"/><use href="#trees" transform="translate(725 124) scale(3.2)"/></g>
+<path fill="none" stroke="#534681" stroke-width="3" d="M237 87q9-2 15 4 3-9 14-11m12 23q7-1 11 3 3-6 9-7m-80 16q6-2 10 2 3-5 8-6"/>
+</svg>
