@@ -58,8 +58,7 @@ export default function Jamendo({ choose, initial }) {
           >
             registered client ID
           </a>
-          . Set JAMENDO_CLIENT_ID on the server and restart. Music Library works
-          without setup.
+          . Enter it in backend/config.ini, save, and reopen this tab.
         </p>
       ) : ready ? (
         <>

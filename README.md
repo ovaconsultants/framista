@@ -77,11 +77,13 @@ The test generates synthetic clips and checks both export paths, output codecs, 
 
 ## Optional Jamendo search
 
-Register this application with [Jamendo](https://devportal.jamendo.com/) and review [API terms](https://devportal.jamendo.com/api_terms_of_use). Free API access is for noncommercial use. Contact Jamendo for commercial use. In PowerShell, set the client ID in the terminal launching the server.
+Register this application with [Jamendo](https://devportal.jamendo.com/) and review [API terms](https://devportal.jamendo.com/api_terms_of_use). Free API access is for noncommercial use. Contact Jamendo for commercial use. Open `backend/config.ini` (copy `backend/config.example.ini` if missing). Paste your ID after the equals sign without quotes.
 
-```powershell
-$env:JAMENDO_CLIENT_ID = "your-registered-client-id"
-npm start
+```ini
+[jamendo]
+client_id = your-registered-client-id
 ```
+
+Save the file and run `npm start` from the project root, or reopen the Jamendo tab if the app is already running. Git ignores the local config. An existing `JAMENDO_CLIENT_ID` environment variable takes precedence.
 
 The Jamendo tab sends an explicit search through FastAPI. It displays titles, artists, durations, license links when available, and Jamendo track pages. It does not import provider audio. To preview or edit an authorized local file, select **Use my copy**. Check synchronization and attribution requirements for your specific project. The app cannot verify your rights to an uploaded recording.

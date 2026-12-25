@@ -2,12 +2,15 @@
 import json
 import os
 import re
+from configparser import ConfigParser, Error as ConfigError
+from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, build_opener
 
 from fastapi import APIRouter, HTTPException, Query, Response
 
 router = APIRouter(prefix="/api/jamendo")
+CONFIG_FILE = Path(__file__).with_name("config.ini")
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -16,7 +19,14 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def client_id():
-    return os.getenv("JAMENDO_CLIENT_ID", "").strip()
+    if "JAMENDO_CLIENT_ID" in os.environ:
+        return os.environ["JAMENDO_CLIENT_ID"].strip()
+    config = ConfigParser(interpolation=None)
+    try:
+        config.read(CONFIG_FILE, encoding="utf-8-sig")
+        return config.get("jamendo", "client_id", fallback="").strip()
+    except (ConfigError, UnicodeError):
+        return ""
 
 
 @router.get("/status")
