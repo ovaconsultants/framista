@@ -116,3 +116,71 @@ class EditorTest(unittest.TestCase):
             video, audio = [float(s["duration"]) for s in streams]
             self.assertAlmostEqual(video, 3.54, delta=0.05)
             self.assertAlmostEqual(audio, video, delta=0.05)
+
+    def test_compression(self):
+        with tempfile.TemporaryDirectory() as folder, TestClient(app) as client:
+            source = Path(folder, "source.mp4")
+            run("ffmpeg", "-f", "lavfi", "-i", "testsrc2=s=1600x900:d=2",
+                "-f", "lavfi", "-i", "anullsrc", "-t", "2", "-c:a", "aac",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", source)
+            files = {"video": (source.name, source.read_bytes())}
+            for preset, width in [("balanced", 1600), ("small", 1280)]:
+                response = client.post("/api/replace", files=files, data={"compression": preset})
+                self.assertEqual(response.status_code, 200, response.content[:150])
+                self.assertLess(len(response.content), source.stat().st_size)
+                output = Path(folder, "output.mp4")
+                output.write_bytes(response.content)
+                streams = json.loads(run("ffprobe", "-v", "error", "-show_streams",
+                                         "-of", "json", output).stdout)["streams"]
+                self.assertEqual((streams[0]["width"], streams[0]["height"]), (width, width*9//16))
+                self.assertEqual(streams[1]["codec_name"], "aac")
+                for stream in streams:
+                    self.assertAlmostEqual(float(stream["duration"]), 2, delta=0.06)
+            self.assertEqual(client.post("/api/replace", files=files,
+                                         data={"compression": "unknown"}).status_code, 422)
+
+    def test_music_mixer(self):
+        with tempfile.TemporaryDirectory() as folder, TestClient(app) as client:
+            video = Path(folder, "source.mp4")
+            track = Path(folder, "source.wav")
+            output = Path(folder, "mix.mp4")
+            run("ffmpeg", "-f", "lavfi", "-i", "color=blue:s=160x120:d=5",
+                "-f", "lavfi", "-i", "sine=330:d=5", "-c:v", "libx264", video)
+            run("ffmpeg", "-f", "lavfi", "-i", "sine=880:d=4", track)
+            files = [("video", (video.name, video.read_bytes())),
+                     ("music", (track.name, track.read_bytes()))]
+            clip = dict(source=0, offset=0.5, start=1, end=3, volume=0.5, fadeIn=0.5, fadeOut=0.5)
+            clips = [clip, dict(clip, offset=3, start=0, end=4, volume=1, fadeIn=0, fadeOut=0)]
+            data = {"cuts": "[[1,2]]", "original": 0, "mix": json.dumps(clips)}
+            response = client.post("/api/replace", files=files, data=data)
+            self.assertEqual(response.status_code, 200, response.content[:150])
+            output.write_bytes(response.content)
+
+            def samples():
+                return array.array("h", run("ffmpeg", "-i", output, "-ac", "1",
+                                             "-ar", "8000", "-f", "s16le", "-").stdout)
+
+            audio = samples()
+            self.assertAlmostEqual(len(audio)/8000, 4, delta=0.06)
+
+            def level(t):
+                return max(map(abs, audio[int(t*8000):int((t+0.05)*8000)]))
+
+            self.assertLess(level(0.2), 10)
+            self.assertLess(level(0.55), level(1.2)*0.3)
+            self.assertLess(level(2.4), level(1.2)*0.3)
+            self.assertLess(level(2.7), 10)
+            self.assertGreater(level(3.3), 500)
+            self.assertAlmostEqual(level(1.2)/level(3.3), 0.5, delta=0.07)
+            data["original"] = 0.3
+            data["mix"] = json.dumps(clips+[dict(clip, source=1)])
+            response = client.post("/api/replace", files=files+[files[1]], data=data)
+            self.assertEqual(response.status_code, 200, response.content[:150])
+            output.write_bytes(response.content)
+            audio = samples()
+            self.assertGreater(level(0.2), 100)
+            self.assertGreater(level(1.2), level(0.2))
+            data["mix"] = json.dumps([dict(clip, source=7)])
+            self.assertEqual(client.post("/api/replace", files=files, data=data).status_code, 422)
+            wave = client.post("/api/waveform", files={"audio":files[1][1]})
+            self.assertTrue(wave.content.startswith(b"\x89PNG"))

@@ -16,7 +16,14 @@ export function stamp(t) {
   );
 }
 
-function Range({ title, duration, pair, min = 0, max = duration, update }) {
+export function Range({
+  title,
+  duration,
+  pair,
+  min = 0,
+  max = duration,
+  update,
+}) {
   const pct = (t) => (100 * t) / duration + "%";
   const gap = Math.min(0.05, max - min, pair[1] - pair[0]);
   function set(i, value) {
@@ -366,14 +373,6 @@ export default function Timeline(props) {
   return (
     <fieldset className="timeline" disabled={busy}>
       {edit.video && <Editor {...props} />}
-      {edit.audio && (
-        <Range
-          title="Replacement audio"
-          duration={edit.ad}
-          pair={edit.audio}
-          update={(pair, t) => update({ audio: pair }, t, true)}
-        />
-      )}
     </fieldset>
   );
 }

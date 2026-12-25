@@ -1,3 +1,12 @@
+import SoundPicker from "./SoundPicker";
+import {
+  MusicTimeline,
+  usePlayers,
+  newId,
+  readDuration,
+} from "./MusicTimeline";
+import { syncPlayers, appendMix } from "./music.mjs";
+import AudioPicker from "./AudioPicker";
 import { lengthOf, sourceAt, exportRanges } from "./clips.mjs";
 import Timeline from "./Timeline";
 import React, { useRef, useState, useEffect } from "react";
@@ -6,7 +15,6 @@ import {
   Clapperboard,
   Film,
   Music2,
-  Volume2,
   RotateCcw,
   CircleHelp,
   X,
@@ -98,26 +106,109 @@ function Upload({ kind, file, change, error }) {
 }
 
 function App() {
-  const [video, V] = useState(null),
-    [audio, A] = useState(null),
-    [volume, G] = useState(100);
+  const [video, V] = useState(null);
+  const [tracks, setTracks] = useState([]);
+  const [original, setOriginal] = useState(1);
+  const [replace, setReplace] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [lastFile, remember] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const withSong = (clip) =>
+    replace
+      ? tracks.map((c) => (c.id === replace ? clip : c))
+      : [...tracks, clip];
+  const audible = draft ? withSong(draft.clip) : tracks;
+  const originalLevel = draft?.original ?? original;
+  const { players, activate, pause } = usePlayers(audible);
+  function editSong(next) {
+    seek(next.clip.offset);
+    setDraft(next);
+  }
+  function playSong() {
+    if (playing) return stop();
+    const { offset, start, end } = draft.clip;
+    const until = offset + (end - start);
+    const resume = position >= offset && position < until - 0.01;
+    previewEdits([resume ? position : offset, until]);
+  }
+  function finishSong(save) {
+    seek(save ? draft.clip.offset : draft.previous);
+    if (save) {
+      setTracks(audible);
+      setOriginal(draft.original);
+      setReplace(null);
+    }
+    setDraft(null);
+  }
+  async function addMusic(file, title, artist) {
+    if (!file) return;
+    stop();
+    setLoading(true);
+    E("");
+    try {
+      const duration = await readDuration(file);
+      const old = tracks.find((c) => c.id === replace);
+      const clip = {
+        id: newId(),
+        file,
+        title: title || file.name,
+        artist,
+        duration,
+        start: 0,
+        end: duration,
+        offset: old?.offset || 0,
+        volume: old?.volume ?? 1,
+        fadeIn: 0,
+        fadeOut: 0,
+      };
+      const next = old
+        ? tracks.map((c) => (c === old ? clip : c))
+        : [...tracks, clip];
+      if (next.length > 24 || new Set(next.map((c) => c.file)).size > 12)
+        throw Error("Use up to 12 audio sources and 24 clips.");
+      if (total > 0 && !result) {
+        if (clip.offset >= total) clip.offset = 0;
+        clip.end = Math.min(duration, total - clip.offset);
+        editSong({
+          clip,
+          previous: position,
+          original: tracks.length ? original : 0,
+        });
+        if (!title) remember(file);
+        return;
+      }
+      if (!tracks.length) setOriginal(0);
+      change(setTracks, next);
+      setReplace(null);
+      if (!title) remember(file);
+    } catch (e) {
+      E(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  function editTracks(next) {
+    if (!next.length) setOriginal(1);
+    if (!next.some((c) => c.id === replace)) setReplace(null);
+    change(setTracks, next);
+  }
+  const [compression, setCompression] = useState("off");
   const [result, R] = useState(null),
     [busy, B] = useState(false),
     [error, E] = useState("");
-  const preview = useUrl(result || video),
-    sound = useUrl(audio);
+  const preview = useUrl(result || video);
   const [edit, setEdit] = useState({});
   const [playing, setPlaying] = useState(false);
   const player = useRef(null),
-    track = useRef(null),
     frame = useRef(null);
-  const mixer = useRef(null);
+
   const [position, setPosition] = useState(0);
   const clips = edit.clips || (edit.video ? [edit.video] : []);
   const total = lengthOf(clips);
   function seek(time, next = clips) {
     stop();
     setPosition(time);
+    syncPlayers(players.current, audible, time, lengthOf(next), false);
     if (player.current && next.length)
       player.current.currentTime = sourceAt(next, time);
   }
@@ -125,8 +216,11 @@ function App() {
     cancelAnimationFrame(frame.current?.id);
     frame.current = null;
     player.current?.pause();
-    track.current?.pause();
-    if (player.current) player.current.muted = false;
+    pause();
+    if (player.current) {
+      player.current.muted = false;
+      player.current.volume = 1;
+    }
     setPlaying(false);
   }
   function metadata(kind, duration) {
@@ -136,26 +230,24 @@ function App() {
       old[key] ? old : { ...old, [key]: duration, [kind]: [0, duration] },
     );
   }
-  function update(patch, time, isAudio = false) {
+  function update(patch, time) {
     stop();
     setEdit((old) => ({ ...old, ...patch }));
-    if (time == null) return;
-    if (isAudio) {
-      if (track.current) track.current.currentTime = time;
-    } else seek(time, patch.clips || clips);
+    if (time != null) seek(time, patch.clips || clips);
   }
   function previewEdits(range) {
     if (playing && !range) return stop();
-    if (!clips.length || busy || (audio && !edit.audio)) return;
+    if (!clips.length || busy || loading) return;
     stop();
     E("");
-    const v = player.current,
-      a = track.current;
+    const v = player.current;
+    activate();
+    v.volume = originalLevel;
     const [start, end] = range || [
       position >= total - 0.001 ? 0 : position,
       total,
     ];
-    const [from, to] = edit.audio || [0, 0];
+
     const spans = clips.map(([left, right], i) => ({
       left,
       right,
@@ -163,7 +255,7 @@ function App() {
     }));
     let index = spans.findLastIndex((span) => span.offset <= start);
     v.currentTime = sourceAt(clips, start);
-    v.muted = !!a;
+    v.muted = originalLevel === 0;
     setPosition(start);
     setPlaying(true);
     const session = () => frame.current?.tick === tick;
@@ -181,7 +273,7 @@ function App() {
       const { left, right, offset } = spans[index];
       const time = offset + Math.max(0, v.currentTime - left);
       if (v.seeking) {
-        a?.pause();
+        pause();
         schedule();
         return;
       }
@@ -194,45 +286,25 @@ function App() {
         return;
       }
       if (v.currentTime >= right) {
-        a?.pause();
+        pause();
         v.currentTime = spans[++index].left;
         schedule();
         return;
       }
       setPosition(time);
-      if (a) {
-        const target = from + time;
-        if (target >= to || v.readyState < 3) a.pause();
-        else {
-          if (Math.abs(a.currentTime - target) > 0.055) a.currentTime = target;
-          if (a.paused && !a.ended) a.play().catch(failed);
-        }
-      }
+      syncPlayers(
+        players.current,
+        audible,
+        time,
+        total,
+        v.readyState >= 3,
+        failed,
+      );
       schedule();
     }
     schedule();
     v.play().catch(failed);
-    if (a && from + start < to) {
-      if (!mixer.current) {
-        const context = new AudioContext();
-        const gain = context.createGain();
-        gain.connect(context.destination);
-        mixer.current = { context, gain };
-      }
-      const mix = mixer.current;
-      if (mix.element !== a) {
-        mix.source?.disconnect();
-        mix.element = a;
-        mix.source = mix.context.createMediaElementSource(a);
-        mix.source.connect(mix.gain);
-      }
-      mix.context.resume();
-      mix.gain.gain.value = volume / 100;
-      a.currentTime = from + start;
-      a.play().catch((e) => {
-        if (e.name !== "AbortError") failed();
-      });
-    }
+    syncPlayers(players.current, audible, start, total, true, failed);
   }
   function change(set, value) {
     stop();
@@ -247,7 +319,7 @@ function App() {
         past: [],
         future: [],
       }));
-    if (set === A) setEdit((old) => ({ ...old, ad: null, audio: null }));
+
     set(value);
     R(null);
     E("");
@@ -258,18 +330,15 @@ function App() {
     E("");
     const body = new FormData();
     body.append("video", video);
-    if (audio) body.append("audio", audio);
+    appendMix(body, tracks, original);
     if (clips.length) {
       const { start, end, cuts } = exportRanges(clips);
       body.append("start", start);
       if (end !== edit.vd) body.append("end", end);
       body.append("cuts", JSON.stringify(cuts));
     }
-    if (audio && edit.audio) {
-      body.append("audio_start", edit.audio[0]);
-      if (edit.audio[1] !== edit.ad) body.append("audio_end", edit.audio[1]);
-    }
-    body.append("volume", volume / 100);
+    body.append("compression", compression);
+
     try {
       const response = await fetch("/api/replace", { method: "POST", body });
       if (
@@ -313,17 +382,22 @@ function App() {
       <main>
         <div className="intro">
           <div>
-            <h1>Trim & replace audio</h1>
+            <h1>Video editor</h1>
             <p>Cut your video and choose its soundtrack.</p>
           </div>
           <button
-            disabled={busy}
+            disabled={busy || loading}
             onClick={() => {
               setPosition(0);
               setEdit({});
               V(null);
-              A(null);
-              change(G, 100);
+              setDraft(null);
+              setTracks([]);
+              setOriginal(1);
+              setReplace(null);
+              remember(null);
+              setCompression("off");
+              change(R, null);
             }}
           >
             <RotateCcw size={16} />
@@ -354,7 +428,11 @@ function App() {
                     !result && metadata("video", e.target.duration)
                   }
                   controls={!!result || !edit.video}
-                  onClick={() => !result && edit.video && previewEdits()}
+                  onClick={() =>
+                    !result &&
+                    edit.video &&
+                    (draft ? playSong() : previewEdits())
+                  }
                   playsInline
                   src={preview}
                   onError={() =>
@@ -378,37 +456,68 @@ function App() {
                 </button>
               )}
             </div>
-            <div className="note">
-              <Info size={17} />
-              {result
-                ? "Preview the finished MP4 here before downloading."
-                : video
-                  ? "Drag the handles, then apply Trim or Cut before exporting."
-                  : "Upload a video to preview it here."}
-            </div>
-            {result ? (
-              <button onClick={() => change(R, null)}>Back to editing</button>
+            {draft ? (
+              <SoundPicker
+                draft={draft}
+                total={total}
+                position={position}
+                playing={playing}
+                play={playSong}
+                update={editSong}
+                finish={finishSong}
+              />
             ) : (
-              (edit.video || edit.audio) && (
-                <Timeline
-                  edit={edit}
-                  busy={busy}
-                  update={update}
-                  playing={playing}
-                  toggle={previewEdits}
-                  clips={clips}
-                  position={position}
-                  seek={seek}
-                  src={preview}
-                  canPreview={edit.video && (!audio || edit.audio)}
-                />
-              )
+              <>
+                <div className="note">
+                  <Info size={17} />
+                  {result
+                    ? "Preview the finished MP4 here before downloading."
+                    : video
+                      ? "Drag the handles, then apply Trim or Cut before exporting."
+                      : "Upload a video to preview it here."}
+                </div>
+                {result ? (
+                  <button onClick={() => change(R, null)}>
+                    Back to editing
+                  </button>
+                ) : (
+                  edit.video && (
+                    <Timeline
+                      edit={edit}
+                      busy={busy}
+                      update={update}
+                      playing={playing}
+                      toggle={previewEdits}
+                      clips={clips}
+                      position={position}
+                      seek={seek}
+                      src={preview}
+                      canPreview={!loading}
+                    />
+                  )
+                )}
+                {!result && (video || tracks.length > 0) && (
+                  <MusicTimeline
+                    tracks={tracks}
+                    set={editTracks}
+                    position={position}
+                    total={total}
+                    busy={busy || loading}
+                    original={original}
+                    setOriginal={(v) => change(setOriginal, v)}
+                    replace={(id) => {
+                      stop();
+                      setReplace(id);
+                    }}
+                  />
+                )}
+              </>
             )}
           </section>
-          <fieldset disabled={busy}>
+          <fieldset disabled={busy || loading || !!draft}>
             <h2>
               <AudioLines />
-              Audio replacement
+              Media & music
             </h2>
             <Upload
               kind="video"
@@ -416,54 +525,58 @@ function App() {
               change={(v) => change(V, v)}
               error={E}
             />
-            <Upload
-              kind="audio"
-              file={audio}
-              change={(a) => change(A, a)}
-              error={E}
-            />
-            {sound && (
-              <audio
-                ref={track}
-                onLoadedMetadata={(e) => metadata("audio", e.target.duration)}
-                aria-label="Replacement track"
-                controls={!playing}
-                src={sound}
-              />
-            )}
-            {audio && (
-              <>
-                <div className="volume">
-                  <label htmlFor="gain">
-                    <Volume2 size={18} />
-                    Audio volume
-                  </label>
-                  <output>{volume}%</output>
-                </div>
-                <input
-                  id="gain"
-                  type="range"
-                  min="0"
-                  max="200"
-                  value={volume}
-                  style={{ "--gain": volume / 2 + "%" }}
-                  onChange={(e) => change(G, +e.target.value)}
-                />
-                <div className="ticks">
-                  <span>0%</span>
-                  <span>100%</span>
-                  <span>200%</span>
-                </div>
-                <p className="warning">
-                  This replaces all original audio, including dialogue.
-                </p>
-              </>
-            )}
-            {!audio && (
+            <AudioPicker
+              choose={addMusic}
+              playing={playing}
+              stop={stop}
+              busy={busy}
+              replace={replace}
+              cancel={() => setReplace(null)}
+              lastFile={lastFile}
+            >
+              <Upload kind="audio" file={null} change={addMusic} error={E} />
+            </AudioPicker>
+            {loading && <p role="status">Reading audio...</p>}
+            {tracks.length > 0 && (
               <p className="warning">
-                Leave audio empty to keep the original sound.
+                {tracks.length} music {tracks.length === 1 ? "clip" : "clips"} |
+                Original audio{" "}
+                {original ? Math.round(original * 100) + "%" : "muted"}
               </p>
             )}
+            <div className="compression">
+              <label htmlFor="compression">Video compression</label>
+              <select
+                id="compression"
+                value={compression}
+                onChange={(e) => change(setCompression, e.target.value)}
+              >
+                <option value="off">Off (original resolution)</option>
+                <option value="balanced">Balanced (up to 1080p)</option>
+                <option value="small">Small file (up to 720p)</option>
+              </select>
+              {result ? (
+                <p role="status">
+                  {(video.size / 1024 ** 2).toFixed(2)} MiB uploaded /{" "}
+                  {(result.size / 1024 ** 2).toFixed(2)} MiB exported
+                  <br />
+                  {result.size === video.size
+                    ? "Same file size"
+                    : Math.abs(100 * (1 - result.size / video.size)).toFixed(
+                        1,
+                      ) +
+                      "% " +
+                      (result.size < video.size ? "smaller" : "larger") +
+                      " than the uploaded video"}
+                </p>
+              ) : (
+                <p>
+                  {compression === "off"
+                    ? "Choose Balanced or Small file to reduce export size."
+                    : "Re-encodes video and audio. Some detail may be lost. Savings depend on the source."}
+                </p>
+              )}
+            </div>
             {error && <p role="alert">{error}</p>}
             {result ? (
               <a className="primary" href={preview} download="framista.mp4">
@@ -500,8 +613,10 @@ function App() {
         <h2>How it works</h2>
         <ol>
           <li>
-            Upload a video. Add a replacement track only if you want to change
-            the sound.
+            Upload a video. To replace its sound, upload audio or open Library,
+            preview a track and select Add to video. Slide the waveform to
+            select a section, preview it with your video, then choose Done. The
+            first song mutes the original audio. Restore it from the mixer.
           </li>
           <li>
             Click the filmstrip to seek. Drag the handles or enter seconds and
